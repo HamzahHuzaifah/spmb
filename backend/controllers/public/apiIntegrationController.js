@@ -324,3 +324,103 @@ exports.getSaldoPanitiaSpmb = async (req, res) => {
         res.status(500).json({ error: 'Terjadi kesalahan saat menghitung saldo panitia SPMB.' });
     }
 };
+
+exports.postPemasukanZiswaf = async (req, res) => {
+    try {
+        const {
+            no_transaksi,
+            nominal,
+            uraian,
+            keterangan,
+            satuan_pendidikan,
+            is_daftar_ulang,
+            tanggal,
+            metode,
+            nama_pemberi
+        } = req.body;
+
+        const amount = parseInt(nominal, 10);
+        if (!amount || amount <= 0) {
+            return res.status(400).json({ success: false, error: 'Nominal wajib diisi dan harus lebih dari 0.' });
+        }
+
+        const dateStr = tanggal || new Date().toISOString().split('T')[0];
+        const dateParts = dateStr.split('-');
+        if (dateParts.length !== 3) {
+            return res.status(400).json({ success: false, error: 'Format tanggal tidak valid. Gunakan YYYY-MM-DD.' });
+        }
+        const [year, monthRaw] = dateParts;
+        const month = String(monthRaw).padStart(2, '0');
+
+        const allTransaksi = await TransaksiModel.getAllTransaksi();
+
+        if (no_transaksi) {
+            const existing = allTransaksi.find(t => t.noTransaksi === no_transaksi);
+            if (existing) {
+                return res.status(200).json({
+                    success: true,
+                    duplicate: true,
+                    message: 'Transaksi Ziswaf dengan no_transaksi tersebut sudah tercatat di SPMB.',
+                    no_transaksi
+                });
+            }
+        }
+
+        let finalNoTransaksi = no_transaksi;
+        if (!finalNoTransaksi) {
+            const prefix = 'KWI-IN';
+            const count = allTransaksi.filter(t => t.noTransaksi && t.noTransaksi.startsWith(prefix) && t.noTransaksi.includes(`/${month}/${year}`)).length + 1;
+            finalNoTransaksi = `${prefix}/${String(count).padStart(3, '0')}/${month}/${year}`;
+        }
+
+        let baseUraian = (uraian || keterangan || 'Pencairan Subsidi Ziswaf JIC').trim();
+        if (!baseUraian.toLowerCase().includes('ziswaf')) {
+            baseUraian = `Ziswaf - ${baseUraian}`;
+        }
+
+        const isDaftarUlang = is_daftar_ulang === true || is_daftar_ulang === 'true';
+        if (isDaftarUlang) {
+            const lowerUraian = baseUraian.toLowerCase();
+            if (!lowerUraian.includes('daftar ulang') && !lowerUraian.includes('lama') && !lowerUraian.includes('du')) {
+                baseUraian += ' (Daftar Ulang)';
+            }
+        }
+
+        const satuanPend = satuan_pendidikan ? String(satuan_pendidikan).trim() : '';
+
+        await TransaksiModel.addTransaksi({
+            tanggal: dateStr,
+            noTransaksi: finalNoTransaksi,
+            jenis: 'Pemasukan',
+            namaSantri: baseUraian,
+            satuanPendidikan: satuanPend,
+            nominal: amount,
+            metodePembayaran: metode || 'Transfer',
+            dibayarkanKepada: 'SIKMA',
+            kategoriDana: 'Subsidi SPP Beasiswa Ziswaf',
+            diterimaDari: nama_pemberi || 'Ziswaf JIC',
+            namaPemberi: nama_pemberi || 'Ziswaf JIC',
+            inputOleh: 'SIKMA'
+        });
+
+        await TransaksiModel.addLaporan({
+            tanggal: dateStr,
+            bulan: month,
+            tahun: year,
+            noTransaksi: finalNoTransaksi,
+            uraian: `${baseUraian} (via SIKMA)`,
+            pemasukan: amount,
+            pengeluaran: 0
+        });
+
+        res.status(200).json({
+            success: true,
+            message: 'Pemasukan Ziswaf berhasil disinkronkan ke SPMB.',
+            no_transaksi: finalNoTransaksi,
+            nominal: amount
+        });
+    } catch (error) {
+        console.error('API Error /api/pemasukan-ziswaf:', error);
+        res.status(500).json({ success: false, error: 'Terjadi kesalahan saat menyinkronkan pemasukan Ziswaf.' });
+    }
+};
