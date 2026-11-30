@@ -41,6 +41,7 @@ router.post('/api/edit-tunggakan', apiIntegrationController.postEditTunggakan);
 router.get('/api/saldo-panitia-spmb', apiIntegrationController.getSaldoPanitiaSpmb);
 router.get('/api/status-buku', apiIntegrationController.getStatusBuku);
 router.post('/api/pemasukan-ziswaf', apiIntegrationController.postPemasukanZiswaf);
+router.post('/api/sync-transaksi-sikma', apiIntegrationController.postSyncTransaksiSikma);
 
 // SSO Integrasi SIKMA
 router.get('/api/sso/login', ssoController.loginFromSikma);

@@ -185,10 +185,13 @@ exports.postDeleteTunggakan = async (req, res) => {
         );
 
         for (const transaksi of matchingTransaksi) {
-            // Reverse tunggakan
+            // Reverse tunggakan (hanya untuk transaksi pembayaran santri)
             const isDaftarUlang = transaksi.jenis === 'Pembayaran Daftar Ulang';
+            const isPembayaranSantri = isDaftarUlang || transaksi.jenis === 'Pembayaran Pendaftaran Baru';
             let tgg;
-            if (isDaftarUlang) {
+            if (!isPembayaranSantri) {
+                // Pemasukan / Pengeluaran Madrasah: tidak ada tunggakan yang perlu dikembalikan
+            } else if (isDaftarUlang) {
                 tgg = await TunggakanModel.getTunggakanDaftarUlangByNameAndPendidikan(transaksi.namaSantri, transaksi.satuanPendidikan);
                 if (tgg) {
                     tgg.totalBayar -= transaksi.nominal;
@@ -241,10 +244,13 @@ exports.postEditTunggakan = async (req, res) => {
         if (transaksi) {
             const selisih = nominal_baru - nominal_lama;
 
-            // Sesuaikan tunggakan
+            // Sesuaikan tunggakan (hanya untuk transaksi pembayaran santri)
             const isDaftarUlang = transaksi.jenis === 'Pembayaran Daftar Ulang';
+            const isPembayaranSantri = isDaftarUlang || transaksi.jenis === 'Pembayaran Pendaftaran Baru';
             let tgg;
-            if (isDaftarUlang) {
+            if (!isPembayaranSantri) {
+                // Pemasukan / Pengeluaran Madrasah: tidak menyentuh tunggakan
+            } else if (isDaftarUlang) {
                 tgg = await TunggakanModel.getTunggakanDaftarUlangByNameAndPendidikan(transaksi.namaSantri, transaksi.satuanPendidikan);
                 if (tgg) {
                     tgg.totalBayar += selisih;
@@ -271,7 +277,9 @@ exports.postEditTunggakan = async (req, res) => {
             const allLaporan = await TransaksiModel.getAllLaporan();
             const laporan = allLaporan.find(l => l.noTransaksi === no_transaksi);
             if (laporan) {
-                const lUpdateData = { ...laporan, pemasukan: nominal_baru };
+                const lUpdateData = transaksi.jenis === 'Pengeluaran'
+                    ? { ...laporan, pengeluaran: nominal_baru }
+                    : { ...laporan, pemasukan: nominal_baru };
                 if (tanggal_baru) {
                     lUpdateData.tanggal = tanggal_baru;
                     const dateParts = tanggal_baru.split('-');
@@ -422,5 +430,71 @@ exports.postPemasukanZiswaf = async (req, res) => {
     } catch (error) {
         console.error('API Error /api/pemasukan-ziswaf:', error);
         res.status(500).json({ success: false, error: 'Terjadi kesalahan saat menyinkronkan pemasukan Ziswaf.' });
+    }
+};
+
+// Sinkronisasi opsional Pemasukan / Pengeluaran Madrasah dari SIKMA ke Tabel SIKMA di Laporan SPMB.
+// Tidak menyentuh tabel tunggakan santri, dan tetap berjalan walau SPMB sudah Tutup Buku.
+exports.postSyncTransaksiSikma = async (req, res) => {
+    try {
+        const { no_transaksi, jenis, uraian, nominal, tanggal, metode, satuan_pendidikan, pihak } = req.body;
+
+        const jenisNormal = String(jenis || '').toLowerCase() === 'pengeluaran' ? 'Pengeluaran' : (String(jenis || '').toLowerCase() === 'pemasukan' ? 'Pemasukan' : null);
+        if (!jenisNormal) {
+            return res.status(400).json({ success: false, error: "jenis wajib 'Pemasukan' atau 'Pengeluaran'." });
+        }
+        if (!no_transaksi) {
+            return res.status(400).json({ success: false, error: 'no_transaksi wajib dikirim.' });
+        }
+        const amount = parseInt(nominal, 10);
+        if (!amount || amount <= 0) {
+            return res.status(400).json({ success: false, error: 'Nominal wajib diisi dan harus lebih dari 0.' });
+        }
+
+        const dateStr = tanggal || new Date().toISOString().split('T')[0];
+        const dateParts = dateStr.split('-');
+        if (dateParts.length !== 3) {
+            return res.status(400).json({ success: false, error: 'Format tanggal tidak valid. Gunakan YYYY-MM-DD.' });
+        }
+        const year = dateParts[0];
+        const month = String(dateParts[1]).padStart(2, '0');
+
+        const allTransaksi = await TransaksiModel.getAllTransaksi();
+        if (allTransaksi.find(t => t.noTransaksi === no_transaksi)) {
+            return res.status(200).json({ success: true, duplicate: true, message: 'Transaksi sudah tercatat di SPMB.', no_transaksi });
+        }
+
+        const uraianFinal = (uraian || (jenisNormal === 'Pemasukan' ? 'Pemasukan Madrasah' : 'Pengeluaran Madrasah')).trim();
+        const isPemasukan = jenisNormal === 'Pemasukan';
+
+        await TransaksiModel.addTransaksi({
+            tanggal: dateStr,
+            noTransaksi: no_transaksi,
+            jenis: jenisNormal,
+            namaSantri: uraianFinal,
+            satuanPendidikan: satuan_pendidikan || '',
+            nominal: amount,
+            metodePembayaran: metode || 'Cash',
+            dibayarkanKepada: isPemasukan ? 'SIKMA' : (pihak || ''),
+            kategoriDana: isPemasukan ? 'Pemasukan Madrasah (SIKMA)' : 'Pengeluaran Madrasah (SIKMA)',
+            diterimaDari: isPemasukan ? (pihak || '') : '',
+            namaPemberi: isPemasukan ? (pihak || '') : '',
+            inputOleh: 'SIKMA'
+        });
+
+        await TransaksiModel.addLaporan({
+            tanggal: dateStr,
+            bulan: month,
+            tahun: year,
+            noTransaksi: no_transaksi,
+            uraian: `${uraianFinal} (via SIKMA)`,
+            pemasukan: isPemasukan ? amount : 0,
+            pengeluaran: isPemasukan ? 0 : amount
+        });
+
+        res.status(200).json({ success: true, message: `${jenisNormal} berhasil dicatat di Tabel SIKMA SPMB.`, no_transaksi });
+    } catch (error) {
+        console.error('API Error /api/sync-transaksi-sikma:', error);
+        res.status(500).json({ success: false, error: 'Terjadi kesalahan saat sinkronisasi transaksi SIKMA.' });
     }
 };
