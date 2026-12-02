@@ -397,7 +397,7 @@ class TransaksiModel {
             SELECT SUM(nominal) as total 
             FROM transaksi 
             WHERE jenis IN ('Pemasukan', 'Pembayaran Pendaftaran Baru', 'Pembayaran Daftar Ulang') 
-            AND satuanPendidikan = ? 
+            AND satuanPendidikan LIKE CONCAT(?, '%') 
             AND (LOWER(namaSantri) LIKE '%ziswaf%' OR LOWER(kategoriDana) LIKE '%ziswaf%')
         `;
         let params = [satuanPendidikan];

@@ -84,61 +84,135 @@ async function generateDashboardStats(startDate, endDate, year = 'ALL') {
     
     const totalPemasukanGlobal = await TransaksiModel.getTotalPemasukanGlobal(filterTanggal);
 
-    const getUnitStats = async (unitPrefix, tghData, tggData, isBaru) => {
-        let tagihanGroup = tghData.filter(t => t.satuanPendidikan && t.satuanPendidikan.startsWith(unitPrefix));
-        let tunggakanGroup = tggData.filter(t => t.satuanPendidikan && t.satuanPendidikan.startsWith(unitPrefix));
-        
-        let jumlahSantri = tagihanGroup.length;
+    // Helper alokasi proporsional untuk sisa dana Ziswaf umum (gelondongan / via SIKMA tanpa unit spesifik)
+    const allocateZiswafPool = (poolAmount, needs) => {
+        const allocations = new Array(needs.length).fill(0);
+        const totalNeed = needs.reduce((sum, n) => sum + n, 0);
+        if (poolAmount <= 0 || totalNeed <= 0) return allocations;
+
+        if (poolAmount >= totalNeed) {
+            return needs.slice();
+        }
+
+        let allocatedSum = 0;
+        const remainders = [];
+        for (let i = 0; i < needs.length; i++) {
+            if (needs[i] <= 0) continue;
+            const exact = (poolAmount * needs[i]) / totalNeed;
+            const base = Math.min(needs[i], Math.floor(exact));
+            allocations[i] = base;
+            allocatedSum += base;
+            remainders.push({ index: i, frac: exact - base });
+        }
+
+        let leftover = Math.min(poolAmount, totalNeed) - allocatedSum;
+        remainders.sort((a, b) => b.frac - a.frac);
+        for (const item of remainders) {
+            if (leftover <= 0) break;
+            const idx = item.index;
+            if (allocations[idx] < needs[idx]) {
+                allocations[idx] += 1;
+                leftover -= 1;
+            }
+        }
+
+        return allocations;
+    };
+
+    const prepareUnitRaw = async (unitPrefix, tghData, tggData, isBaru) => {
+        const tagihanGroup = tghData.filter(t => t.satuanPendidikan && t.satuanPendidikan.startsWith(unitPrefix));
+        const tunggakanGroup = tggData.filter(t => t.satuanPendidikan && t.satuanPendidikan.startsWith(unitPrefix));
+
+        const jumlahSantri = tagihanGroup.length;
         let countBeasiswaUnit = 0;
         if (isBaru) {
-            countBeasiswaUnit = santriData.filter(s => 
-                (s.jalurPendaftaran === 'Beasiswa Dhuafa' || s.jalurPendaftaran === 'Beasiswa Yatim/Piatu') && 
+            countBeasiswaUnit = santriData.filter(s =>
+                (s.jalurPendaftaran === 'Beasiswa Dhuafa' || s.jalurPendaftaran === 'Beasiswa Yatim/Piatu') &&
                 s.pendidikan && s.pendidikan.startsWith(unitPrefix)
             ).length;
         } else {
-            countBeasiswaUnit = santriDaftarUlangData.filter(s => 
-                (s.jalurPendaftaran === 'Beasiswa Dhuafa' || s.jalurPendaftaran === 'Beasiswa Yatim/Piatu') && 
+            countBeasiswaUnit = santriDaftarUlangData.filter(s =>
+                (s.jalurPendaftaran === 'Beasiswa Dhuafa' || s.jalurPendaftaran === 'Beasiswa Yatim/Piatu') &&
                 s.lanjutKe && s.lanjutKe.startsWith(unitPrefix)
             ).length;
         }
-        
-        let targetZiswafUnit = countBeasiswaUnit * 150000;
-        let realisasiZiswafUnit = await TransaksiModel.getRealisasiZiswafByUnit(unitPrefix, isBaru, filterTanggal);
-        let overallRealisasiZiswafUnit = await TransaksiModel.getRealisasiZiswafByUnit(unitPrefix, isBaru);
-        let tunggakanZiswafUnit = Math.max(0, targetZiswafUnit - overallRealisasiZiswafUnit);
-        
-        let totalTagihan = tagihanGroup.reduce((sum, item) => sum + (Number(item.totalTagihan) || 0), 0) + targetZiswafUnit;
-        
-        let regularBayarUnit = await TransaksiModel.getRealisasiBayarByUnit(unitPrefix, isBaru, filterTanggal);
-        let totalBayar = regularBayarUnit + realisasiZiswafUnit;
-        
-        let tunggakan = tunggakanGroup.reduce((sum, item) => sum + (Number(item.sisaBayar) || 0), 0) + tunggakanZiswafUnit;
-        
-        let pengeluaran = await TransaksiModel.getPengeluaranByUnit(unitPrefix, filterTanggal);
-        let saldo = totalBayar - pengeluaran;
 
-        let persenTunggakan = totalTagihan > 0 ? (tunggakan / totalTagihan) * 100 : 0;
-        let persenBayar = totalTagihan > 0 ? (totalBayar / totalTagihan) * 100 : 0;
+        const targetZiswafUnit = countBeasiswaUnit * 150000;
+        const directRealisasiZiswaf = await TransaksiModel.getRealisasiZiswafByUnit(unitPrefix, isBaru, filterTanggal);
+        const directOverallRealisasiZiswaf = await TransaksiModel.getRealisasiZiswafByUnit(unitPrefix, isBaru);
+        const regularTagihan = tagihanGroup.reduce((sum, item) => sum + (Number(item.totalTagihan) || 0), 0);
+        const regularTunggakan = tunggakanGroup.reduce((sum, item) => sum + (Number(item.sisaBayar) || 0), 0);
+        const regularBayarUnit = await TransaksiModel.getRealisasiBayarByUnit(unitPrefix, isBaru, filterTanggal);
+        const pengeluaran = await TransaksiModel.getPengeluaranByUnit(unitPrefix, filterTanggal);
 
         return {
             jumlahSantri,
+            targetZiswafUnit,
+            directRealisasiZiswaf,
+            directOverallRealisasiZiswaf,
+            regularTagihan,
+            regularTunggakan,
+            regularBayarUnit,
+            pengeluaran
+        };
+    };
+
+    const unitRaws = [
+        await prepareUnitRaw('PAUDQu', tagihanData, tunggakanData, true),
+        await prepareUnitRaw('TPQ', tagihanData, tunggakanData, true),
+        await prepareUnitRaw('MDT', tagihanData, tunggakanData, true),
+        await prepareUnitRaw('PAUDQu', tagihanDaftarUlangData, tunggakanDaftarUlangData, false),
+        await prepareUnitRaw('TPQ', tagihanDaftarUlangData, tunggakanDaftarUlangData, false),
+        await prepareUnitRaw('MDT', tagihanDaftarUlangData, tunggakanDaftarUlangData, false)
+    ];
+
+    const sumDirectRealisasiZiswaf = unitRaws.reduce((sum, u) => sum + u.directRealisasiZiswaf, 0);
+    const sumDirectOverallZiswaf = unitRaws.reduce((sum, u) => sum + u.directOverallRealisasiZiswaf, 0);
+
+    const unallocatedRealisasiZiswaf = Math.max(0, realisasiZiswaf - sumDirectRealisasiZiswaf);
+    const unallocatedOverallZiswaf = Math.max(0, overallRealisasiZiswaf - sumDirectOverallZiswaf);
+
+    const allocRealisasiZiswaf = allocateZiswafPool(
+        unallocatedRealisasiZiswaf,
+        unitRaws.map(u => Math.max(0, u.targetZiswafUnit - u.directRealisasiZiswaf))
+    );
+    const allocOverallZiswaf = allocateZiswafPool(
+        unallocatedOverallZiswaf,
+        unitRaws.map(u => Math.max(0, u.targetZiswafUnit - u.directOverallRealisasiZiswaf))
+    );
+
+    const buildUnitStats = (raw, extraRealisasiZiswaf, extraOverallZiswaf) => {
+        const realisasiZiswafUnit = raw.directRealisasiZiswaf + extraRealisasiZiswaf;
+        const overallRealisasiZiswafUnit = raw.directOverallRealisasiZiswaf + extraOverallZiswaf;
+        const tunggakanZiswafUnit = Math.max(0, raw.targetZiswafUnit - overallRealisasiZiswafUnit);
+
+        const totalTagihan = raw.regularTagihan + raw.targetZiswafUnit;
+        const totalBayar = raw.regularBayarUnit + realisasiZiswafUnit;
+        const tunggakan = raw.regularTunggakan + tunggakanZiswafUnit;
+        const saldo = totalBayar - raw.pengeluaran;
+
+        const persenTunggakan = totalTagihan > 0 ? (tunggakan / totalTagihan) * 100 : 0;
+        const persenBayar = totalTagihan > 0 ? (totalBayar / totalTagihan) * 100 : 0;
+
+        return {
+            jumlahSantri: raw.jumlahSantri,
             totalTagihan,
             totalBayar,
             tunggakan,
-            pengeluaran,
+            pengeluaran: raw.pengeluaran,
             saldo,
             persenTunggakan: persenTunggakan.toFixed(2) + '%',
             persenBayar: persenBayar.toFixed(2) + '%'
         };
     };
 
-    const baruPAUDQu = await getUnitStats('PAUDQu', tagihanData, tunggakanData, true);
-    const baruTPQ = await getUnitStats('TPQ', tagihanData, tunggakanData, true);
-    const baruMDT = await getUnitStats('MDT', tagihanData, tunggakanData, true);
+    const baruPAUDQu = buildUnitStats(unitRaws[0], allocRealisasiZiswaf[0], allocOverallZiswaf[0]);
+    const baruTPQ = buildUnitStats(unitRaws[1], allocRealisasiZiswaf[1], allocOverallZiswaf[1]);
+    const baruMDT = buildUnitStats(unitRaws[2], allocRealisasiZiswaf[2], allocOverallZiswaf[2]);
 
-    const lamaPAUDQu = await getUnitStats('PAUDQu', tagihanDaftarUlangData, tunggakanDaftarUlangData, false);
-    const lamaTPQ = await getUnitStats('TPQ', tagihanDaftarUlangData, tunggakanDaftarUlangData, false);
-    const lamaMDT = await getUnitStats('MDT', tagihanDaftarUlangData, tunggakanDaftarUlangData, false);
+    const lamaPAUDQu = buildUnitStats(unitRaws[3], allocRealisasiZiswaf[3], allocOverallZiswaf[3]);
+    const lamaTPQ = buildUnitStats(unitRaws[4], allocRealisasiZiswaf[4], allocOverallZiswaf[4]);
+    const lamaMDT = buildUnitStats(unitRaws[5], allocRealisasiZiswaf[5], allocOverallZiswaf[5]);
 
     const madrasahBaru = {
         jumlahSantri: baruPAUDQu.jumlahSantri + baruTPQ.jumlahSantri + baruMDT.jumlahSantri,
