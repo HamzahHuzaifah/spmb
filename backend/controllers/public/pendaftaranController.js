@@ -4,6 +4,14 @@ const TunggakanModel = require('../../models/TunggakanModel');
 const SystemSettingModel = require('../../models/SystemSetting');
 const db = require('../../config/db');
 
+function buildDuplicateErrorMessage(existing, currentType) {
+    if (existing.registeredType && existing.registeredType !== currentType) {
+        return `Pendaftaran ditolak. Data santri "${existing.nama}" sudah terdaftar pada ${existing.registeredLabel} dengan Nomor Pendaftaran: "${existing.nomorPendaftaran}". Satu santri hanya boleh terdaftar pada satu jalur (Pendaftaran Baru atau Daftar Ulang). Silakan hubungi admin jika terdapat kesalahan agar data dapat diperbaiki atau dipindahkan.`;
+    }
+    const label = existing.registeredLabel || (currentType === 'baru' ? 'Pendaftaran Baru' : 'Daftar Ulang');
+    return `Pendaftaran ditolak. Calon santri "${existing.nama}" sudah terdaftar sebelumnya pada ${label} dengan Nomor Pendaftaran: "${existing.nomorPendaftaran}". Silakan gunakan nomor tersebut untuk cek info pembayaran atau hubungi admin jika ingin mengubah data.`;
+}
+
 async function getJenjangListWithQuota() {
     const [jenjangList] = await db.execute('SELECT * FROM master_jenjang WHERE status = "Aktif" ORDER BY id ASC');
     const defaultTA = await SystemSettingModel.getDefaultTahunAjaran();
@@ -72,18 +80,20 @@ exports.postFormPendaftaran = async (req, res) => {
             }
         }
 
-        // Cek duplikasi sebelum menyimpan dengan fuzzy matching
-        const existing = await SantriModel.checkDuplicateFuzzy({
+        // Cek duplikasi lintas pendaftaran (Baru & Daftar Ulang) pada tahun ajaran aktif
+        const existing = await SantriModel.checkDuplicateCross({
             nama: namaSantri,
             tanggalLahir,
             namaAyah,
+            namaIbu,
             email,
-            teleponAyah
-        }, 'baru');
+            teleponAyah,
+            teleponIbu
+        }, 'baru', year);
         if (existing) {
             const jenjangList = await getJenjangListWithQuota();
             const [jalurList] = await db.execute('SELECT * FROM master_jalur WHERE status = "Aktif"');
-            const errorMsg = `Pendaftaran gagal. Calon santri dengan nama/kemiripan "${existing.nama}" sudah terdaftar sebelumnya dengan Nomor Pendaftaran: "${existing.nomorPendaftaran}". Silakan gunakan nomor tersebut untuk melakukan info pembayaran atau hubungi admin jika ingin mengubah data.`;
+            const errorMsg = buildDuplicateErrorMessage(existing, 'baru');
             return res.render('public/layout', {
                 title: 'Form Pendaftaran Baru',
                 bodyView: 'pendaftaran',
@@ -262,18 +272,20 @@ exports.postFormDaftarUlang = async (req, res) => {
 
         // 1. (Dihapus) Cek Kuota - Santri Daftar Ulang tidak lagi dibatasi oleh kuota santri baru
 
-        // Cek duplikasi sebelum menyimpan dengan fuzzy matching
-        const existing = await SantriModel.checkDuplicateFuzzy({
+        // Cek duplikasi lintas pendaftaran (Daftar Ulang & Baru) pada tahun ajaran aktif
+        const existing = await SantriModel.checkDuplicateCross({
             nama: namaSantri,
             tanggalLahir,
             namaAyah,
+            namaIbu,
             email,
-            teleponAyah
-        }, 'daftar_ulang');
+            teleponAyah,
+            teleponIbu
+        }, 'daftar_ulang', year);
         if (existing) {
             const jenjangList = await getJenjangListWithQuota();
             const [jalurList] = await db.execute('SELECT * FROM master_jalur WHERE status = "Aktif"');
-            const errorMsg = `Pendaftaran gagal. Calon santri dengan nama/kemiripan "${existing.nama}" sudah terdaftar dalam Daftar Ulang sebelumnya dengan Nomor Pendaftaran: "${existing.nomorPendaftaran}". Silakan gunakan nomor tersebut untuk melakukan info pembayaran atau hubungi admin jika ingin mengubah data.`;
+            const errorMsg = buildDuplicateErrorMessage(existing, 'daftar_ulang');
             return res.render('public/layout', {
                 title: 'Form Daftar Ulang',
                 bodyView: 'pendaftaran-ulang',
@@ -429,18 +441,20 @@ exports.postFormBeasiswa = async (req, res) => {
             }
         }
 
-        // Cek duplikasi sebelum menyimpan dengan fuzzy matching
-        const existing = await SantriModel.checkDuplicateFuzzy({
+        // Cek duplikasi lintas pendaftaran (Baru & Daftar Ulang) pada tahun ajaran aktif
+        const existing = await SantriModel.checkDuplicateCross({
             nama: namaSantri,
             tanggalLahir,
             namaAyah,
+            namaIbu,
             email,
-            teleponAyah
-        }, 'baru');
+            teleponAyah,
+            teleponIbu
+        }, 'baru', year);
         if (existing) {
             const jenjangList = await getJenjangListWithQuota();
             const [jalurList] = await db.execute('SELECT * FROM master_jalur WHERE status = "Aktif"');
-            const errorMsg = `Pendaftaran gagal. Calon santri dengan nama/kemiripan "${existing.nama}" sudah terdaftar sebelumnya dengan Nomor Pendaftaran: "${existing.nomorPendaftaran}". Silakan gunakan nomor tersebut untuk melakukan info pembayaran atau hubungi admin jika ingin mengubah data.`;
+            const errorMsg = buildDuplicateErrorMessage(existing, 'baru');
             return res.render('public/layout', {
                 title: 'Form Beasiswa',
                 bodyView: 'beasiswa',

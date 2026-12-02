@@ -488,46 +488,115 @@ class SantriModel {
         return rows[0];
     }
 
-    static async checkDuplicateFuzzy(data, type = 'baru') {
+    static async checkDuplicateFuzzy(data, type = 'baru', year = null) {
         const tableName = type === 'baru' ? 'santri' : 'santri_daftar_ulang';
-        const query = `
-            SELECT nama, nomorPendaftaran, tanggalLahir, namaAyah, email, teleponAyah 
-            FROM ${tableName} 
-            WHERE (namaAyah IS NOT NULL AND LOWER(namaAyah) = LOWER(?)) 
-               OR (email IS NOT NULL AND email = ?) 
-               OR (teleponAyah IS NOT NULL AND teleponAyah = ?) 
-               OR (noTelepon IS NOT NULL AND noTelepon = ?)
+        const inputNama = (data.nama || '').trim();
+        const inputNamaAyah = (data.namaAyah || '').trim();
+        const inputNamaIbu = (data.namaIbu || '').trim();
+        const inputEmail = (data.email || '').trim();
+        const inputTelpAyah = (data.teleponAyah || '').trim();
+        const inputTelpIbu = (data.teleponIbu || '').trim();
+
+        const matchConditions = [];
+        const params = [];
+
+        if (inputNama) {
+            matchConditions.push('LOWER(nama) = LOWER(?)');
+            params.push(inputNama);
+        }
+        if (inputNamaAyah) {
+            matchConditions.push('(namaAyah IS NOT NULL AND namaAyah != "" AND LOWER(namaAyah) = LOWER(?))');
+            params.push(inputNamaAyah);
+        }
+        if (inputNamaIbu) {
+            matchConditions.push('(namaIbu IS NOT NULL AND namaIbu != "" AND LOWER(namaIbu) = LOWER(?))');
+            params.push(inputNamaIbu);
+        }
+        if (inputEmail) {
+            matchConditions.push('(email IS NOT NULL AND email != "" AND LOWER(email) = LOWER(?))');
+            params.push(inputEmail);
+        }
+        if (inputTelpAyah) {
+            matchConditions.push('(teleponAyah IS NOT NULL AND teleponAyah != "" AND teleponAyah = ?)');
+            params.push(inputTelpAyah);
+            matchConditions.push('(noTelepon IS NOT NULL AND noTelepon != "" AND noTelepon = ?)');
+            params.push(inputTelpAyah);
+        }
+        if (inputTelpIbu) {
+            matchConditions.push('(teleponIbu IS NOT NULL AND teleponIbu != "" AND teleponIbu = ?)');
+            params.push(inputTelpIbu);
+        }
+
+        if (matchConditions.length === 0) return null;
+
+        let query = `
+            SELECT nama, nomorPendaftaran, tanggalLahir, namaAyah, namaIbu, email, teleponAyah, teleponIbu, noTelepon
+            FROM ${tableName}
+            WHERE (status_santri IS NULL OR status_santri != 'Mundur')
+              AND (${matchConditions.join(' OR ')})
         `;
-        const params = [
-            (data.namaAyah || '').trim(),
-            (data.email || '').trim(),
-            (data.teleponAyah || '').trim(),
-            (data.teleponAyah || '').trim()
-        ];
-        
+
+        if (year && year !== 'ALL') {
+            const startYear = String(year).includes('/') ? String(year).split('/')[0] : String(year);
+            query += ' AND (nomorPendaftaran LIKE ? OR (nomorPendaftaran IS NULL AND YEAR(timestamp) = ?))';
+            params.push(`%/${startYear}/%`, startYear);
+        }
+
         const [candidates] = await db.execute(query, params);
-        
-        const inputNama = (data.nama || '').trim().toLowerCase();
-        const inputDOB = data.tanggalLahir;
-        
+
+        const inputNamaLower = inputNama.toLowerCase();
+        const inputDOB = normalizeDateOnly(data.tanggalLahir);
+        const inputEmailLower = inputEmail.toLowerCase();
+        const inputPhones = new Set([normalizePhone(inputTelpAyah), normalizePhone(inputTelpIbu)].filter(Boolean));
+
         for (const cand of candidates) {
-            const candNama = (cand.nama || '').trim().toLowerCase();
-            const candDOB = cand.tanggalLahir;
-            
-            // Calculate similarity
-            const sim = getSimilarity(candNama, inputNama);
-            const isExactName = (candNama === inputNama);
-            
-            // Compare DOB
-            const isSameDOB = candDOB && inputDOB && 
-                (new Date(candDOB).toDateString() === new Date(inputDOB).toDateString());
-                
-            // Duplikat HANYA jika nama sama / mirip (>= 85%) DAN tanggal lahir sama
-            if ((isExactName || sim >= 0.85) && isSameDOB) {
-                return cand;
+            const candNamaLower = (cand.nama || '').trim().toLowerCase();
+            const candDOB = normalizeDateOnly(cand.tanggalLahir);
+
+            const sim = getSimilarity(candNamaLower, inputNamaLower);
+            const isExactName = candNamaLower === inputNamaLower && inputNamaLower !== '';
+            const isSameDOB = Boolean(candDOB && inputDOB && candDOB === inputDOB);
+
+            if (!isSameDOB || (!isExactName && sim < 0.85)) {
+                continue;
+            }
+
+            const candNamaAyah = (cand.namaAyah || '').trim();
+            const candNamaIbu = (cand.namaIbu || '').trim();
+            const candEmail = (cand.email || '').trim().toLowerCase();
+            const candPhones = [
+                normalizePhone(cand.teleponAyah),
+                normalizePhone(cand.teleponIbu),
+                normalizePhone(cand.noTelepon)
+            ].filter(Boolean);
+
+            const sameAyah = Boolean(inputNamaAyah && candNamaAyah && getSimilarity(candNamaAyah, inputNamaAyah) >= 0.8);
+            const sameIbu = Boolean(inputNamaIbu && candNamaIbu && getSimilarity(candNamaIbu, inputNamaIbu) >= 0.8);
+            const sameEmail = Boolean(inputEmailLower && candEmail && candEmail === inputEmailLower);
+            const samePhone = candPhones.some(p => inputPhones.has(p));
+
+            // Duplikat jika (nama persis + tanggal lahir sama) ATAU (nama mirip >= 85% + tanggal lahir sama + data orang tua/kontak cocok)
+            if (isExactName || sameAyah || sameIbu || sameEmail || samePhone) {
+                return {
+                    ...cand,
+                    registeredType: type,
+                    registeredLabel: type === 'baru' ? 'Pendaftaran Baru' : 'Daftar Ulang'
+                };
             }
         }
-        
+
+        return null;
+    }
+
+    static async checkDuplicateCross(data, preferredType = 'baru', year = null) {
+        const secondaryType = preferredType === 'baru' ? 'daftar_ulang' : 'baru';
+
+        const primaryMatch = await this.checkDuplicateFuzzy(data, preferredType, year);
+        if (primaryMatch) return primaryMatch;
+
+        const crossMatch = await this.checkDuplicateFuzzy(data, secondaryType, year);
+        if (crossMatch) return crossMatch;
+
         return null;
     }
 
@@ -664,6 +733,34 @@ function getSimilarity(s1, s2) {
         return 1.0;
     }
     return (longerLength - getLevenshteinDistance(longer, shorter)) / parseFloat(longerLength);
+}
+
+function normalizeDateOnly(value) {
+    if (!value) return '';
+    if (value instanceof Date) {
+        if (isNaN(value.getTime())) return '';
+        const y = value.getFullYear();
+        const m = String(value.getMonth() + 1).padStart(2, '0');
+        const d = String(value.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    }
+    const str = String(value).trim();
+    const isoMatch = str.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (isoMatch) return isoMatch[1];
+    const parsed = new Date(str);
+    if (isNaN(parsed.getTime())) return '';
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+function normalizePhone(value) {
+    if (!value) return '';
+    const digits = String(value).replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.startsWith('62')) return '0' + digits.slice(2);
+    return digits;
 }
 
 module.exports = SantriModel;
