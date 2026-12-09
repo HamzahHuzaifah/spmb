@@ -60,3 +60,19 @@
         border-radius: 4px;
         flex: 1;
     }
+
+    /* Compact & rapi untuk Tabel Transaksi Terbaru */
+    #tabelTransaksi th,
+    #tabelTransaksi td {
+        padding: 12px 10px;
+        vertical-align: middle;
+    }
+
+    #tabelTransaksi td:nth-child(4) {
+        white-space: normal !important;
+        word-break: break-word;
+        overflow-wrap: anywhere;
+        min-width: 200px;
+        max-width: 280px;
+        line-height: 1.45;
+    }

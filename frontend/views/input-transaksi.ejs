@@ -217,7 +217,7 @@ function formatDateIndo(dateStr) {
                             <td style="text-align: center;"><%= index + 1 %></td>
                             <td style="white-space: nowrap;"><%= formatDateIndo(trx.tanggal) %></td>
                             <td style="white-space: nowrap; font-family: monospace; font-size: 13px;"><%= trx.noTransaksi %></td>
-                            <td style="font-weight: 600; min-width: 180px;"><%= trx.namaSantri %></td>
+                            <td style="font-weight: 600; min-width: 200px; max-width: 280px; white-space: normal; word-break: break-word; line-height: 1.45;"><%= trx.namaSantri %></td>
                             <td style="white-space: nowrap;">
                                 <span class="badge <%= trx.jenis === 'Pengeluaran' ? 'badge-danger' : 'badge-success' %>">
                                     <%= trx.jenis %>
