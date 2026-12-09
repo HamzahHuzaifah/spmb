@@ -977,7 +977,7 @@
 // SPREADSHEET-LIKE TABLE FILTER & SORTING
 // ==========================================
 document.addEventListener('DOMContentLoaded', () => {
-    const tables = document.querySelectorAll('.table-container table, table#dataTable, table#tabelLaporan, table#tabelLaporanSikma');
+    const tables = document.querySelectorAll('.table-container table, table#dataTable, table#tabelLaporan, table#tabelLaporanSikma, table#tabelTransaksi');
     if (tables.length === 0) return;
 
     // Dynamic dropdown overlay

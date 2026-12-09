@@ -5,6 +5,20 @@ const month = String(d.getMonth() + 1).padStart(2, '0');
 const day = String(d.getDate()).padStart(2, '0');
 document.getElementById('tanggal').value = `${year}-${month}-${day}`;
 
+let selectedMaxTunggakan = null;
+
+function updateMaxNominalHint(maxVal) {
+    const nominalField = document.getElementById('inputNominalTotal');
+    if (!nominalField) return;
+    selectedMaxTunggakan = (typeof maxVal === 'number' && !isNaN(maxVal)) ? maxVal : null;
+    if (selectedMaxTunggakan !== null) {
+        nominalField.setAttribute('max', selectedMaxTunggakan);
+    } else {
+        nominalField.removeAttribute('max');
+    }
+    nominalField.setCustomValidity('');
+}
+
 $(document).ready(function() {
     // Inisialisasi Select2 untuk Pencarian Nama Pendaftar Baru (AJAX)
     $('#namaPendaftar').select2({
@@ -24,6 +38,7 @@ $(document).ready(function() {
                     return {
                         results: data.data.map(item => ({
                             id: item.nama,
+                            sisaBayar: Math.max(0, parseInt(item.sisaBayar) || 0),
                             text: `${item.nomorPendaftaran ? '[' + item.nomorPendaftaran + '] ' : ''}${item.nama} - Sisa: Rp ${item.sisaBayar ? parseInt(item.sisaBayar).toLocaleString('id-ID') : '0'}`
                         }))
                     };
@@ -35,9 +50,18 @@ $(document).ready(function() {
         placeholder: '-- Ketik Nama atau Nomor Pendaftaran --'
     });
 
+    $('#namaPendaftar').on('select2:select', function(e) {
+        const data = e.params.data;
+        updateMaxNominalHint(typeof data.sisaBayar === 'number' ? data.sisaBayar : null);
+    });
+    $('#namaPendaftar').on('select2:clear', function() {
+        updateMaxNominalHint(null);
+    });
+
     // Trigger ulang pencarian jika satuan pendidikan berubah
     $('#satuanPendidikanBaru').on('change', function() {
         $('#namaPendaftar').val(null).trigger('change');
+        updateMaxNominalHint(null);
     });
 
     // Inisialisasi Select2 untuk Pencarian Nama Daftar Ulang (AJAX)
@@ -58,6 +82,7 @@ $(document).ready(function() {
                     return {
                         results: data.data.map(item => ({
                             id: item.nama,
+                            sisaBayar: Math.max(0, parseInt(item.sisaBayar) || 0),
                             text: `${item.nomorPendaftaran ? '[' + item.nomorPendaftaran + '] ' : ''}${item.nama} - Sisa: Rp ${item.sisaBayar ? parseInt(item.sisaBayar).toLocaleString('id-ID') : '0'}`
                         }))
                     };
@@ -69,10 +94,33 @@ $(document).ready(function() {
         placeholder: '-- Ketik Nama atau Nomor Pendaftaran --'
     });
 
+    $('#namaSantriDaftarUlang').on('select2:select', function(e) {
+        const data = e.params.data;
+        updateMaxNominalHint(typeof data.sisaBayar === 'number' ? data.sisaBayar : null);
+    });
+    $('#namaSantriDaftarUlang').on('select2:clear', function() {
+        updateMaxNominalHint(null);
+    });
+
     // Trigger ulang pencarian jika satuan pendidikan berubah
     $('#satuanPendidikan').on('change', function() {
         $('#namaSantriDaftarUlang').val(null).trigger('change');
+        updateMaxNominalHint(null);
     });
+
+    const nominalInput = document.getElementById('inputNominalTotal');
+    if (nominalInput) {
+        nominalInput.addEventListener('input', function() {
+            const jenis = document.getElementById('jenisTransaksi').value;
+            const isPembayaran = jenis === 'Pembayaran Pendaftaran Baru' || jenis === 'Pembayaran Daftar Ulang';
+            const val = parseInt(this.value) || 0;
+            if (isPembayaran && selectedMaxTunggakan !== null && val > selectedMaxTunggakan) {
+                this.setCustomValidity(`Nominal tidak boleh melebihi sisa tunggakan (Rp ${selectedMaxTunggakan.toLocaleString('id-ID')}).`);
+            } else {
+                this.setCustomValidity('');
+            }
+        });
+    }
 });
 
 function handleKategoriDana() {
@@ -148,6 +196,7 @@ function handleJenisTransaksi() {
     const nominalField = document.getElementById('inputNominalTotal');
     nominalField.readOnly = false;
     nominalField.style.backgroundColor = '#ffffff';
+    updateMaxNominalHint(null);
 
     if (jenis === 'Pembayaran Pendaftaran Baru') {
         document.getElementById('sec-pendaftaran').style.display = 'block';

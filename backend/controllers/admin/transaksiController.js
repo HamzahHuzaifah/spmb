@@ -29,7 +29,9 @@ exports.getInputTransaksi = async (req, res) => {
         // Data akan diload melalui AJAX di view input-transaksi.ejs
 
         let isTutupBukuStr = await SystemSettingModel.getSetting('TUTUP_BUKU');
-        let isTutupBuku = isTutupBukuStr === 'true';
+        let isTutupBukuGlobal = isTutupBukuStr === 'true';
+        const isSuperAdmin = req.admin && req.admin.role === 'super_admin';
+        let isTutupBuku = isTutupBukuGlobal && !isSuperAdmin;
 
         res.render('input-transaksi', {
             title: 'Input Transaksi',
@@ -37,6 +39,7 @@ exports.getInputTransaksi = async (req, res) => {
             success,
             error,
             isTutupBuku,
+            isTutupBukuGlobal,
             data: { transaksiTerbaru },
             currentPage: page,
             totalPages: totalPages,
@@ -79,7 +82,8 @@ exports.apiSearchTunggakan = async (req, res) => {
 exports.postInputTransaksi = async (req, res) => {
     try {
         let isTutupBukuStr = await SystemSettingModel.getSetting('TUTUP_BUKU');
-        if (isTutupBukuStr === 'true') {
+        const isSuperAdmin = req.admin && req.admin.role === 'super_admin';
+        if (isTutupBukuStr === 'true' && !isSuperAdmin) {
             return res.json({ success: false, message: 'SPMB telah Tutup Buku. Input dinonaktifkan.' });
         }
 
@@ -123,15 +127,31 @@ exports.postInputTransaksi = async (req, res) => {
             nama = namaSantriBaru;
             satuanPend = satuanPendidikan;
             uraian = `Pembayaran Pendaftaran Baru - ${nama}`;
-            
-            // Update tunggakan
-            const tgg = await TunggakanModel.getTunggakanByNameAndPendidikan(nama, satuanPend);
-            if (tgg) {
-                tgg.totalBayar += nominal;
-                tgg.sisaBayar = tgg.totalTagihan - tgg.totalBayar;
-                tgg.status = tgg.sisaBayar <= 0 ? 'Lunas' : 'Belum Lunas';
-                await TunggakanModel.updateTunggakan(tgg.id, tgg);
+
+            if (nominal <= 0) {
+                return res.status(400).json({ success: false, message: 'Nominal pembayaran harus lebih dari Rp 0.' });
             }
+
+            // Validasi dan update tunggakan
+            const tgg = await TunggakanModel.getTunggakanByNameAndPendidikan(nama, satuanPend);
+            if (!tgg) {
+                return res.status(404).json({ success: false, message: 'Data tunggakan santri tidak ditemukan.' });
+            }
+            const sisaTunggakan = Math.max(0, Number(tgg.sisaBayar) || 0);
+            if (sisaTunggakan <= 0) {
+                return res.status(400).json({ success: false, message: `Tagihan santri "${nama}" sudah lunas (sisa tunggakan Rp 0).` });
+            }
+            if (nominal > sisaTunggakan) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Nominal pembayaran (Rp ${nominal.toLocaleString('id-ID')}) melebihi sisa tunggakan (Rp ${sisaTunggakan.toLocaleString('id-ID')}). Transaksi ditolak.`
+                });
+            }
+
+            tgg.totalBayar += nominal;
+            tgg.sisaBayar = tgg.totalTagihan - tgg.totalBayar;
+            tgg.status = tgg.sisaBayar <= 0 ? 'Lunas' : 'Belum Lunas';
+            await TunggakanModel.updateTunggakan(tgg.id, tgg);
 
         } else if (jenisTransaksi === 'Pembayaran Daftar Ulang') {
             prefix = 'KWI-DU';
@@ -139,13 +159,29 @@ exports.postInputTransaksi = async (req, res) => {
             satuanPend = satuanPendidikanDaftarUlang;
             uraian = `Pembayaran Daftar Ulang - ${nama}`;
 
-            const tgg = await TunggakanModel.getTunggakanDaftarUlangByNameAndPendidikan(nama, satuanPend);
-            if (tgg) {
-                tgg.totalBayar += nominal;
-                tgg.sisaBayar = tgg.totalTagihan - tgg.totalBayar;
-                tgg.status = tgg.sisaBayar <= 0 ? 'Lunas' : 'Belum Lunas';
-                await TunggakanModel.updateTunggakanDaftarUlang(tgg.id, tgg);
+            if (nominal <= 0) {
+                return res.status(400).json({ success: false, message: 'Nominal pembayaran harus lebih dari Rp 0.' });
             }
+
+            const tgg = await TunggakanModel.getTunggakanDaftarUlangByNameAndPendidikan(nama, satuanPend);
+            if (!tgg) {
+                return res.status(404).json({ success: false, message: 'Data tunggakan daftar ulang santri tidak ditemukan.' });
+            }
+            const sisaTunggakan = Math.max(0, Number(tgg.sisaBayar) || 0);
+            if (sisaTunggakan <= 0) {
+                return res.status(400).json({ success: false, message: `Tagihan daftar ulang santri "${nama}" sudah lunas (sisa tunggakan Rp 0).` });
+            }
+            if (nominal > sisaTunggakan) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Nominal pembayaran (Rp ${nominal.toLocaleString('id-ID')}) melebihi sisa tunggakan (Rp ${sisaTunggakan.toLocaleString('id-ID')}). Transaksi ditolak.`
+                });
+            }
+
+            tgg.totalBayar += nominal;
+            tgg.sisaBayar = tgg.totalTagihan - tgg.totalBayar;
+            tgg.status = tgg.sisaBayar <= 0 ? 'Lunas' : 'Belum Lunas';
+            await TunggakanModel.updateTunggakanDaftarUlang(tgg.id, tgg);
 
         } else if (jenisTransaksi === 'Pemasukan') {
             prefix = 'KWI-IN';
@@ -204,7 +240,8 @@ exports.postInputTransaksi = async (req, res) => {
 exports.deleteTransaksi = async (req, res) => {
     try {
         let isTutupBukuStr = await SystemSettingModel.getSetting('TUTUP_BUKU');
-        if (isTutupBukuStr === 'true') {
+        const isSuperAdmin = req.admin && req.admin.role === 'super_admin';
+        if (isTutupBukuStr === 'true' && !isSuperAdmin) {
             return res.redirect('/input-transaksi?error=Aksi+ditolak:+SPMB+telah+Tutup+Buku.');
         }
 
@@ -248,7 +285,8 @@ exports.deleteTransaksi = async (req, res) => {
 exports.editTransaksi = async (req, res) => {
     try {
         let isTutupBukuStr = await SystemSettingModel.getSetting('TUTUP_BUKU');
-        if (isTutupBukuStr === 'true') {
+        const isSuperAdmin = req.admin && req.admin.role === 'super_admin';
+        if (isTutupBukuStr === 'true' && !isSuperAdmin) {
             return res.redirect('/input-transaksi?error=Aksi+ditolak:+SPMB+telah+Tutup+Buku.');
         }
 
@@ -258,15 +296,27 @@ exports.editTransaksi = async (req, res) => {
         const trx = await TransaksiModel.getTransaksiById(id);
         if (trx) {
             const nominalBaru = parseInt(nominal) || 0;
-            const selisih = nominalBaru - trx.nominal;
+            const wantsJson = req.xhr || (req.headers.accept && req.headers.accept.includes('json'));
+            const sendReject = (msg) => {
+                if (wantsJson) {
+                    return res.status(400).json({ success: false, message: msg });
+                }
+                return res.redirect(`/input-transaksi?error=${encodeURIComponent(msg)}`);
+            };
 
-            trx.nominal = nominalBaru;
-            if (tanggal) trx.tanggal = tanggal;
-            if (metodePembayaran) trx.metodePembayaran = metodePembayaran;
+            if (nominalBaru <= 0) {
+                return sendReject('Nominal transaksi harus lebih dari Rp 0.');
+            }
+
+            const selisih = nominalBaru - trx.nominal;
 
             if (trx.jenis === 'Pembayaran Pendaftaran Baru') {
                 const tgg = await TunggakanModel.getTunggakanByNameAndPendidikan(trx.namaSantri, trx.satuanPendidikan);
                 if (tgg) {
+                    const maxNominal = Math.max(0, (Number(tgg.totalTagihan) || 0) - ((Number(tgg.totalBayar) || 0) - (Number(trx.nominal) || 0)));
+                    if (nominalBaru > maxNominal) {
+                        return sendReject(`Nominal baru (Rp ${nominalBaru.toLocaleString('id-ID')}) melebihi batas sisa tunggakan (Rp ${maxNominal.toLocaleString('id-ID')}). Edit ditolak.`);
+                    }
                     tgg.totalBayar += selisih;
                     tgg.sisaBayar = tgg.totalTagihan - tgg.totalBayar;
                     tgg.status = tgg.sisaBayar <= 0 ? 'Lunas' : 'Belum Lunas';
@@ -275,12 +325,20 @@ exports.editTransaksi = async (req, res) => {
             } else if (trx.jenis === 'Pembayaran Daftar Ulang') {
                 const tgg = await TunggakanModel.getTunggakanDaftarUlangByNameAndPendidikan(trx.namaSantri, trx.satuanPendidikan);
                 if (tgg) {
+                    const maxNominal = Math.max(0, (Number(tgg.totalTagihan) || 0) - ((Number(tgg.totalBayar) || 0) - (Number(trx.nominal) || 0)));
+                    if (nominalBaru > maxNominal) {
+                        return sendReject(`Nominal baru (Rp ${nominalBaru.toLocaleString('id-ID')}) melebihi batas sisa tunggakan (Rp ${maxNominal.toLocaleString('id-ID')}). Edit ditolak.`);
+                    }
                     tgg.totalBayar += selisih;
                     tgg.sisaBayar = tgg.totalTagihan - tgg.totalBayar;
                     tgg.status = tgg.sisaBayar <= 0 ? 'Lunas' : 'Belum Lunas';
                     await TunggakanModel.updateTunggakanDaftarUlang(tgg.id, tgg);
                 }
             }
+
+            trx.nominal = nominalBaru;
+            if (tanggal) trx.tanggal = tanggal;
+            if (metodePembayaran) trx.metodePembayaran = metodePembayaran;
 
             await TransaksiModel.updateTransaksi(id, trx);
 

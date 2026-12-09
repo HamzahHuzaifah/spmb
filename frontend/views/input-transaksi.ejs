@@ -30,6 +30,12 @@ function formatDateIndo(dateStr) {
                 <p style="color: #b91c1c; margin-bottom: 0;">Seluruh form input dan perubahan transaksi pada web SPMB telah <b>dinonaktifkan</b>. <br>Silakan lakukan input pembayaran/transaksi melalui web Keuangan SIKMA JIC.</p>
             </div>
         <% } else { %>
+            <% if (typeof isTutupBukuGlobal !== 'undefined' && isTutupBukuGlobal) { %>
+                <div style="background-color: #fef3c7; border: 1px solid #f59e0b; border-radius: 8px; padding: 12px 16px; margin-bottom: 20px; display: flex; align-items: center; gap: 10px; color: #92400e; font-size: 14px;">
+                    <i class="fas fa-shield-alt" style="color: #d97706; font-size: 18px;"></i>
+                    <span><b>Mode Tutup Buku Aktif:</b> Akses input, edit, dan hapus transaksi tetap dibuka khusus untuk <b>Super Admin</b>.</span>
+                </div>
+            <% } %>
         <form action="/input-transaksi" method="POST" id="formTransaksi" onsubmit="handleAjaxSubmitGlobal(event, this)">
             <div class="row" style="margin-bottom: 10px;">
                 <div class="col-md-6 mb-3">
@@ -185,96 +191,76 @@ function formatDateIndo(dateStr) {
     </div>
 
 
-    <div class="premium-table-container" style="padding: 24px;">
-        <div class="table-header">
+    <div class="premium-table-container">
+        <div class="table-header" style="margin-bottom: 20px; padding: 0 10px;">
             <div class="table-title" style="font-weight: 700; font-size: 18px; color: #1e293b;"><i class="fas fa-list-ul mr-2"></i> Transaksi Terbaru</div>
         </div>
         <div class="table-responsive" style="overflow-x: auto; width: 100%;">
-<table id="tabelTransaksi" class="premium-table">
+        <table id="tabelTransaksi" class="premium-table">
             <thead>
                 <tr>
-                    <th>Tanggal</th>
-                    <th>No Transaksi</th>
-                    <th>Nama Santri</th>
-                    <th>Jenis</th>
-                    <th>Nominal</th>
-                    <th>Metode</th>
-                    <th>Operator</th>
-                    <th>Aksi</th>
+                    <th style="width: 50px; text-align: center;">No</th>
+                    <th style="white-space: nowrap;">Tanggal</th>
+                    <th style="white-space: nowrap;">No Transaksi</th>
+                    <th>Nama Santri / Uraian</th>
+                    <th style="white-space: nowrap;">Jenis</th>
+                    <th style="white-space: nowrap;">Nominal</th>
+                    <th style="white-space: nowrap;">Metode</th>
+                    <th style="white-space: nowrap;">Operator</th>
+                    <th style="white-space: nowrap; text-align: center;">Aksi</th>
                 </tr>
             </thead>
             <tbody>
-                <% if(data && data.transaksiTerbaru && data.transaksiTerbaru.length> 0) { %>
-                    <% data.transaksiTerbaru.forEach(trx=> { %>
+                <% if(data && data.transaksiTerbaru && data.transaksiTerbaru.length > 0) { %>
+                    <% data.transaksiTerbaru.forEach((trx, index) => { %>
                         <tr>
-                            <td>
-                                <%= formatDateIndo(trx.tanggal) %>
-                            </td>
-                            <td>
-                                <%= trx.noTransaksi %>
-                            </td>
-                            <td>
-                                <%= trx.namaSantri %>
-                            </td>
-                            <td>
-                                <span class="badge <%= trx.jenis === 'Pemasukan' ? 'badge-success' : 'badge-danger' %>">
+                            <td style="text-align: center;"><%= index + 1 %></td>
+                            <td style="white-space: nowrap;"><%= formatDateIndo(trx.tanggal) %></td>
+                            <td style="white-space: nowrap; font-family: monospace; font-size: 13px;"><%= trx.noTransaksi %></td>
+                            <td style="font-weight: 600; min-width: 180px;"><%= trx.namaSantri %></td>
+                            <td style="white-space: nowrap;">
+                                <span class="badge <%= trx.jenis === 'Pengeluaran' ? 'badge-danger' : 'badge-success' %>">
                                     <%= trx.jenis %>
                                 </span>
                             </td>
-                            <td>Rp <%= trx.nominal.toLocaleString('id-ID') %>
-                            </td>
-                            <td>
-                                <span class="badge <%= trx.metodePembayaran === 'Transfer' ? 'badge-info' : 'badge-warning' %>" style="<%= trx.metodePembayaran === 'Transfer' ? 'background-color: #17a2b8; color: white;' : 'background-color: #ffc107; color: black;' %>">
+                            <td style="white-space: nowrap; font-weight: 600;">Rp <%= (Number(trx.nominal) || 0).toLocaleString('id-ID') %></td>
+                            <td style="white-space: nowrap;">
+                                <span class="badge <%= trx.metodePembayaran === 'Transfer' ? 'badge-info' : 'badge-warning' %>" style="<%= trx.metodePembayaran === 'Transfer' ? 'background-color: #17a2b8; color: white;' : 'background-color: #ffc107; color: #1e293b;' %>">
                                     <%= trx.metodePembayaran || 'Cash' %>
                                 </span>
                             </td>
-                            <td>
-                                <%= trx.inputOleh || '-' %>
-                            </td>
-                            <td>
-                                <button type="button" class="btn-action-primary" style="padding: 5px 10px; font-size: 12px;" onclick="openKwitansiModal(<%= trx.id %>)"><i class="fas fa-print"></i> Cetak</button>
-                                <% if (typeof isTutupBuku === 'undefined' || !isTutupBuku) { %>
-                                <button type="button" class="btn-action-edit" onclick="openEditModal(<%= trx.id %>, '<%= trx.tanggal %>', <%= trx.nominal %>, '<%= trx.metodePembayaran %>')"><i class="fas fa-edit"></i> Edit</button>
-                                <button type="button" class="btn-action-delete" onclick="openDeleteModal('/input-transaksi/delete/<%= trx.id %>')"><i class="fas fa-trash"></i> Hapus</button>
-                                <% } %>
+                            <td style="white-space: nowrap;"><%= trx.inputOleh || '-' %></td>
+                            <td style="white-space: nowrap;">
+                                <div style="display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: nowrap;">
+                                    <button type="button" class="btn-action-primary" style="padding: 5px 10px; font-size: 12px;" onclick="openKwitansiModal(<%= trx.id %>)"><i class="fas fa-print"></i> Cetak</button>
+                                    <% if (typeof isTutupBuku === 'undefined' || !isTutupBuku) { %>
+                                    <button type="button" class="btn-action-edit" style="padding: 5px 10px; font-size: 12px;" onclick="openEditModal(<%= trx.id %>, '<%= trx.tanggal %>', <%= trx.nominal %>, '<%= trx.metodePembayaran %>')"><i class="fas fa-edit"></i> Edit</button>
+                                    <button type="button" class="btn-action-delete" style="padding: 5px 10px; font-size: 12px;" onclick="openDeleteModal('/input-transaksi/delete/<%= trx.id %>')"><i class="fas fa-trash"></i> Hapus</button>
+                                    <% } %>
+                                </div>
                             </td>
                         </tr>
-                        <% }) %>
-                            <% } else { %>
-                                <tr>
-                                    <td colspan="8" style="text-align: center;">Belum ada transaksi</td>
-                                </tr>
-                                <% } %>
+                    <% }) %>
+                <% } else { %>
+                    <tr>
+                        <td colspan="9" style="text-align: center;">Belum ada transaksi</td>
+                    </tr>
+                <% } %>
             </tbody>
         </table>
-</div>
-        
-        <!-- Pagination Controls -->
-        <% if (typeof totalPages !== 'undefined' && totalPages > 1) { %>
-            <div class="pagination" style="margin-top: 20px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px;">
-                <div style="display: flex; gap: 5px; align-items: center;">
-                    <% if (currentPage > 1) { %>
-                        <a href="?page=<%= currentPage - 1 %>&search=<%= typeof searchQuery !== 'undefined' ? searchQuery : '' %>&startDate=<%= typeof startDateQuery !== 'undefined' ? startDateQuery : '' %>&endDate=<%= typeof endDateQuery !== 'undefined' ? endDateQuery : '' %>&jenisTransaksi=<%= typeof jenisTransaksiQuery !== 'undefined' ? jenisTransaksiQuery : '' %>" class="btn btn-secondary" style="padding: 5px 10px;">&laquo; Prev</a>
-                    <% } %>
-                    
-                    <% for(let i = Math.max(1, currentPage - 2); i <= Math.min(totalPages, currentPage + 2); i++) { %>
-                        <a href="?page=<%= i %>&search=<%= typeof searchQuery !== 'undefined' ? searchQuery : '' %>&startDate=<%= typeof startDateQuery !== 'undefined' ? startDateQuery : '' %>&endDate=<%= typeof endDateQuery !== 'undefined' ? endDateQuery : '' %>&jenisTransaksi=<%= typeof jenisTransaksiQuery !== 'undefined' ? jenisTransaksiQuery : '' %>" class="btn <%= currentPage === i ? 'btn-primary' : 'btn-secondary' %>" style="padding: 5px 10px;"><%= i %></a>
-                    <% } %>
-                    
-                    <% if (currentPage < totalPages) { %>
-                        <a href="?page=<%= currentPage + 1 %>&search=<%= typeof searchQuery !== 'undefined' ? searchQuery : '' %>&startDate=<%= typeof startDateQuery !== 'undefined' ? startDateQuery : '' %>&endDate=<%= typeof endDateQuery !== 'undefined' ? endDateQuery : '' %>&jenisTransaksi=<%= typeof jenisTransaksiQuery !== 'undefined' ? jenisTransaksiQuery : '' %>" class="btn btn-secondary" style="padding: 5px 10px;">Next &raquo;</a>
-                    <% } %>
-                </div>
-                <form onsubmit="event.preventDefault(); const p = Math.max(1, Math.min(<%= totalPages %>, parseInt(this.page.value) || 1)); window.location.href='?page=' + p + '&search=<%= typeof searchQuery !== 'undefined' ? encodeURIComponent(searchQuery) : '' %>&startDate=<%= typeof startDateQuery !== 'undefined' ? encodeURIComponent(startDateQuery) : '' %>&endDate=<%= typeof endDateQuery !== 'undefined' ? encodeURIComponent(endDateQuery) : '' %>&jenisTransaksi=<%= typeof jenisTransaksiQuery !== 'undefined' ? encodeURIComponent(jenisTransaksiQuery) : '' %>';" style="display: flex; align-items: center; gap: 6px; padding-left: 10px; border-left: 1px solid #e2e8f0; font-size: 13px; color: #475569; margin: 0;">
-                    <span>Ke hal:</span>
-                    <input type="number" name="page" min="1" max="<%= totalPages %>" value="<%= currentPage %>" aria-label="Nomor halaman" style="width: 60px; padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; text-align: center; outline: none;">
-                    <button type="submit" class="btn btn-secondary" style="padding: 5px 10px; cursor: pointer; font-size: 13px;">Buka</button>
-                </form>
-            </div>
-            <div style="text-align: center; margin-top: 10px; color: #64748b; font-size: 14px;">
-                Menampilkan halaman <%= currentPage %> dari <%= totalPages %> (Total: <%= totalData %> data)
-            </div>
-        <% } %>
+        </div>
+
+        <!-- Pagination UI -->
+        <%- include('partials/pagination', {
+            currentPage: currentPage,
+            totalPages: totalPages,
+            totalData: totalData,
+            baseUrl: '/input-transaksi',
+            queryParams: (typeof searchQuery !== 'undefined' && searchQuery ? '&search=' + encodeURIComponent(searchQuery) : '') +
+                         (typeof startDateQuery !== 'undefined' && startDateQuery ? '&startDate=' + encodeURIComponent(startDateQuery) : '') +
+                         (typeof endDateQuery !== 'undefined' && endDateQuery ? '&endDate=' + encodeURIComponent(endDateQuery) : '') +
+                         (typeof jenisTransaksiQuery !== 'undefined' && jenisTransaksiQuery ? '&jenisTransaksi=' + encodeURIComponent(jenisTransaksiQuery) : '')
+        }) %>
     </div>
 
 

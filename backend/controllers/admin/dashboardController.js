@@ -78,8 +78,8 @@ async function generateDashboardStats(startDate, endDate, year = 'ALL') {
     
     const totalTargetPendapatan = targetPendapatanBaruNoZiswaf + targetPendapatanLamaNoZiswaf + targetDanaZiswaf;
     
-    const tunggakanBaruNoZiswaf = tunggakanData.reduce((sum, item) => sum + (Number(item.sisaBayar) || 0), 0);
-    const tunggakanLamaNoZiswaf = tunggakanDaftarUlangData.reduce((sum, item) => sum + (Number(item.sisaBayar) || 0), 0);
+    const tunggakanBaruNoZiswaf = tunggakanData.reduce((sum, item) => sum + Math.max(0, Number(item.sisaBayar) || 0), 0);
+    const tunggakanLamaNoZiswaf = tunggakanDaftarUlangData.reduce((sum, item) => sum + Math.max(0, Number(item.sisaBayar) || 0), 0);
     const totalTunggakan = tunggakanBaruNoZiswaf + tunggakanLamaNoZiswaf + tunggakanZiswaf;
     
     const totalPemasukanGlobal = await TransaksiModel.getTotalPemasukanGlobal(filterTanggal);
@@ -141,7 +141,7 @@ async function generateDashboardStats(startDate, endDate, year = 'ALL') {
         const directRealisasiZiswaf = await TransaksiModel.getRealisasiZiswafByUnit(unitPrefix, isBaru, filterTanggal);
         const directOverallRealisasiZiswaf = await TransaksiModel.getRealisasiZiswafByUnit(unitPrefix, isBaru);
         const regularTagihan = tagihanGroup.reduce((sum, item) => sum + (Number(item.totalTagihan) || 0), 0);
-        const regularTunggakan = tunggakanGroup.reduce((sum, item) => sum + (Number(item.sisaBayar) || 0), 0);
+        const regularTunggakan = tunggakanGroup.reduce((sum, item) => sum + Math.max(0, Number(item.sisaBayar) || 0), 0);
         const regularBayarUnit = await TransaksiModel.getRealisasiBayarByUnit(unitPrefix, isBaru, filterTanggal);
         const pengeluaran = await TransaksiModel.getPengeluaranByUnit(unitPrefix, filterTanggal);
 
